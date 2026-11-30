@@ -1595,6 +1595,7 @@ final class NativeWorkspaceScreen {
         });
         formatPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> p,View v,int position,long id){
+                updateCommanderVisibility.run();
                 requestTokenScan.run();
             }
             public void onNothingSelected(AdapterView<?> p){}
