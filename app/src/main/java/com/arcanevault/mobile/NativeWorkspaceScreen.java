@@ -1495,6 +1495,122 @@ final class NativeWorkspaceScreen {
         editorOriginalMainboard=lines.getText().toString();
         fields.addView(lines,new LinearLayout.LayoutParams(-1,dp(260)));
 
+        // The token kit lives below mainboard text, as in the Windows editor.
+        // Hide it when there are no token producers and no saved manual notes.
+        LinearLayout tokenPanel=VaultNativeStyle.column(activity);
+        tokenPanel.setPadding(dp(8),dp(8),dp(8),dp(8));
+        tokenPanel.setVisibility(View.GONE);
+        TextView tokenHeading=VaultNativeStyle.label(activity,
+            "REQUIRED TOKENS",12,VaultNativeStyle.SUBTEXT,true);
+        tokenPanel.addView(tokenHeading);
+        TextView tokenStatus=VaultNativeStyle.label(activity,
+            "Checking deck token abilities…",12,VaultNativeStyle.SUBTEXT,false);
+        tokenPanel.addView(tokenStatus);
+        LinearLayout tokenList=VaultNativeStyle.column(activity);
+        tokenPanel.addView(tokenList);
+        TextView notesHeading=VaultNativeStyle.label(activity,
+            "Custom tokens and quantities · saved with deck",12,
+            VaultNativeStyle.SUBTEXT,true);
+        tokenPanel.addView(notesHeading);
+        EditText tokenNotes=new EditText(activity);
+        VaultNativeStyle.search(activity,tokenNotes);
+        tokenNotes.setSingleLine(false);
+        tokenNotes.setMinLines(2);
+        tokenNotes.setMaxLines(5);
+        tokenNotes.setHint("Treasure x5\nCopy token x2");
+        tokenNotes.setText(deck.optString("requiredTokenNotes",""));
+        tokenPanel.addView(tokenNotes,new LinearLayout.LayoutParams(-1,dp(105)));
+        fields.addView(tokenPanel);
+        final int[] tokenGeneration={0};
+        final Runnable[] tokenScan={null};
+        final Runnable[] tokenPending={null};
+        tokenScan[0]=()->{
+            if(closed||pageGeneration!=deckPageGeneration)return;
+            final int request=++tokenGeneration[0];
+            final String board=lines.getText().toString();
+            final String leader=commander.getText().toString().trim();
+            final boolean commanderFormat="Commander".equals(formatPicker.getSelectedItem())||
+                "Arena Brawl".equals(formatPicker.getSelectedItem());
+            tokenStatus.setText("Checking token creation…");
+            executor.execute(()->{
+                java.util.List<NativeRequiredTokens.Need> needs=null;
+                String problem=null;
+                try {
+                    JSONArray parsed=NativeDeckDraft.parseEntries(board);
+                    needs=NativeRequiredTokens.analyze(catalog.deckTokenOracles(
+                        parsed,commanderFormat?leader:""));
+                }catch(Exception error){problem=error.getMessage();}
+                final java.util.List<NativeRequiredTokens.Need> result=needs;
+                final String failure=problem;
+                ui.post(()->{
+                    if(closed||pageGeneration!=deckPageGeneration||
+                        request!=tokenGeneration[0])return;
+                    tokenList.removeAllViews();
+                    boolean manual=!tokenNotes.getText().toString().trim().isEmpty();
+                    if(failure!=null){
+                        tokenStatus.setText("Token scan unavailable: "+failure);
+                        tokenPanel.setVisibility(manual?View.VISIBLE:View.GONE);
+                        return;
+                    }
+                    boolean hasTokens=result!=null&&!result.isEmpty();
+                    tokenPanel.setVisibility(hasTokens||manual?View.VISIBLE:View.GONE);
+                    tokenStatus.setText((hasTokens?result.size():0)+
+                        " token types · Myriad copies omitted");
+                    if(result!=null)for(NativeRequiredTokens.Need need:result){
+                        LinearLayout item=VaultNativeStyle.column(activity);
+                        TextView type=VaultNativeStyle.label(activity,
+                            need.name,14,VaultNativeStyle.TEXT,true);
+                        item.addView(type);
+                        item.addView(VaultNativeStyle.label(activity,
+                            need.description,12,VaultNativeStyle.SUBTEXT,false));
+                        item.addView(VaultNativeStyle.label(activity,
+                            "Created by: "+android.text.TextUtils.join(", ",need.sources),
+                            11,VaultNativeStyle.SUBTEXT,false));
+                        if(!need.reason.isEmpty())
+                            item.addView(VaultNativeStyle.label(activity,
+                                need.reason,11,VaultNativeStyle.SUBTEXT,false));
+                        VaultNativeStyle.margin(tokenList,item,7,activity);
+                    }
+                });
+            });
+        };
+        Runnable requestTokenScan=()->{
+            if(tokenPending[0]!=null)ui.removeCallbacks(tokenPending[0]);
+            tokenPending[0]=tokenScan[0];
+            ui.postDelayed(tokenPending[0],350);
+        };
+        lines.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){
+                requestTokenScan.run();
+            }
+            public void afterTextChanged(Editable value){}
+        });
+        commander.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){
+                requestTokenScan.run();
+            }
+            public void afterTextChanged(Editable value){}
+        });
+        formatPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> p,View v,int position,long id){
+                updateCommanderVisibility.run();
+                requestTokenScan.run();
+            }
+            public void onNothingSelected(AdapterView<?> p){}
+        });
+        tokenNotes.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+            public void onTextChanged(CharSequence value,int start,int before,int count){
+                if(!value.toString().trim().isEmpty())tokenPanel.setVisibility(View.VISIBLE);
+                else requestTokenScan.run();
+            }
+            public void afterTextChanged(Editable value){}
+        });
+        requestTokenScan.run();
+
+
         // Optional, read-only insights always analyze the current unsaved
         // editor text. Never save or mutate inventory to build these charts.
         Button draftInsightsToggle=VaultNativeStyle.button(activity,
@@ -2360,6 +2476,9 @@ final class NativeWorkspaceScreen {
                 String selectedCommander=commanderFormat?commander.getText().toString().trim():"";
                 if(selectedCommander.length()>180)
                     throw new IllegalArgumentException("Commander name is too long.");
+                if(tokenNotes.length()>8000 || tokenNotes.getText().toString().indexOf(0)>=0)
+                    throw new IllegalArgumentException("Token notes are too long or invalid.");
+                revised.put("requiredTokenNotes",tokenNotes.getText().toString());
                 revised.put("format",selectedFormat);
                 revised.put("commander",selectedCommander);
                 revised.put("commanderDisplayPrintId",
