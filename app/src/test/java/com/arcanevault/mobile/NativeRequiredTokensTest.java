@@ -51,6 +51,21 @@ public final class NativeRequiredTokensTest {
             x.reason.contains("not specified")));
     }
 
+    @Test public void tokenNotesPreservedThroughDeckRevision() throws Exception {
+        org.json.JSONObject original=new org.json.JSONObject()
+            .put("id","test-deck")
+            .put("name","Borg")
+            .put("commander","The Borg Queen")
+            .put("requiredTokenNotes","Borg x8\nTreasure x3")
+            .put("entries",new org.json.JSONArray().put(
+                new org.json.JSONObject().put("name","Sol Ring").put("qty",1)));
+        org.json.JSONObject revised=NativeDeckDraft.revised(
+            original,"Borg Updated","1 Sol Ring");
+        assertEquals("Borg x8\nTreasure x3",revised.getString("requiredTokenNotes"));
+        assertEquals(1,revised.getJSONArray("entries").length());
+        assertEquals("Borg",original.getString("name"));
+    }
+
     @Test public void ignoresZeroQuantityAndEmptyDeck(){
         assertTrue(NativeRequiredTokens.analyze(Collections.emptyList()).isEmpty());
         assertTrue(NativeRequiredTokens.analyze(Collections.singletonList(
