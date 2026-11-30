@@ -1048,6 +1048,33 @@ final class CatalogStore extends SQLiteOpenHelper {
         }
     }
 
+    /** Scryfall local cache only. Never reads or writes owned inventory. */
+    java.util.List<NativeRequiredTokens.CardOracle> deckTokenOracles(
+            JSONArray entries,String commander)throws Exception {
+        if(entries==null||entries.length()>500)
+            throw new IllegalArgumentException("Invalid deck for token analysis");
+        java.util.List<NativeRequiredTokens.CardOracle> found=new java.util.ArrayList<>();
+        java.util.LinkedHashMap<String,Integer> names=new java.util.LinkedHashMap<>();
+        for(int i=0;i<entries.length();i++){
+            JSONObject card=entries.optJSONObject(i);
+            if(card==null||card.optInt("qty",0)<1)continue;
+            String name=NativeArenaCardName.identity(card.optString("name",""));
+            if(!name.isEmpty())names.put(name,card.optInt("qty",1));
+        }
+        if(commander!=null&&!commander.trim().isEmpty())
+            names.put(NativeArenaCardName.identity(commander.trim()),1);
+        SQLiteDatabase db=getReadableDatabase();
+        for(java.util.Map.Entry<String,Integer> entry:names.entrySet()){
+            try(Cursor row=db.rawQuery(
+                "SELECT oracle FROM cards WHERE name=? COLLATE NOCASE LIMIT 1",
+                new String[]{entry.getKey()})){
+                if(row.moveToFirst())found.add(new NativeRequiredTokens.CardOracle(
+                    entry.getKey(),row.getString(0),entry.getValue()));
+            }
+        }
+        return found;
+    }
+
     JSONObject cardDetails(String name)throws Exception {
         if(name==null||name.isBlank()||name.length()>300)
             throw new IllegalArgumentException("Invalid card name");
