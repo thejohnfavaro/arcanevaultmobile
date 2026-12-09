@@ -3305,6 +3305,8 @@ final class NativeWorkspaceScreen {
             info(catalog.start(false)?"Catalog update check queued.":"Catalog sync is already running.");
         });
         button("Sync history",()->SyncHistory.show(activity));
+        row("MTGJSON market prices",MarketFeedWorker.summary(activity),()->MarketFeedWorker.show(activity));
+        button("Sync market prices",()->{MarketFeedWorker.enqueue(activity);info("Market price feed queued. Existing valuations are unchanged.");});
         row("Collection valuation",NativePriceWorker.summary(activity),()->NativePriceWorker.settings(activity));
         button("Refresh collection prices",()->{NativePriceWorker.enqueue(activity);info("Collection price refresh queued.");});
         button("Background pricing settings",()->NativePriceWorker.settings(activity));

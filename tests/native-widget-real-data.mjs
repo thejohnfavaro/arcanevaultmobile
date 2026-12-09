@@ -63,7 +63,7 @@ assert.match(widget,/getAppWidgetIds\(/);
 assert.match(widget,/price_attempt_at/);
 assert.match(widget,/6L\*60\*60\*1000/);
 assert.match(widget,/price_refresh_active/);
-assert.match(activity,/if\(result!=null&&result\.contains\("published"\)\)\s*maybeRefreshWidgetPrices\(\)/);
+assert.match(activity,/if\(result!=null&&result\.contains\("published"\)\)\s*NativePriceWorker\.schedule\(MainActivity\.this\)/);
 assert.match(activity,/private void maybeRefreshWidgetPrices\(\)/);
 assert.match(activity,/VaultWidgets\.claimForegroundQuoteRefresh\(this\)/);
 assert.match(activity,/Promise\.resolve\(\)\.then\(\(\)=>physicalRefreshPrices\(\)\)/);
@@ -75,4 +75,4 @@ assert.match(legacy,/physicalRender\(\)/);
 assert.doesNotMatch(widget,/HttpURLConnection|https:\/\/api\.scryfall\.com/,
   'Launcher redraw must stay offline');
 assert.ok(Number(version.match(/versionCode (\d+)/)?.[1])>=86);
-console.log('PASS: real set-name search, exact indexed completion, full-height config and foreground Scryfall price recovery');
+console.log('PASS: real set-name search, exact indexed completion, full-height config and native background price scheduling');
