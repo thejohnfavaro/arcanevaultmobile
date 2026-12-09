@@ -27,6 +27,8 @@ final class CatalogStore extends SQLiteOpenHelper {
     private final Context application;
     private final AtomicBoolean syncing=new AtomicBoolean(false);
     private volatile String phase="Not downloaded", error="", updatedAt=null;
+    private volatile boolean unchanged=false, retryable=false;
+    private volatile String datasetVersion="";
     private volatile long imported=0;
     private volatile int total=0;
     // Serve progress from memory. A COUNT(*) here can block behind the large
@@ -41,6 +43,7 @@ final class CatalogStore extends SQLiteOpenHelper {
         total=count(db,"cards");
         indexedPrintings=count(db,"variants");
         try(Cursor c=db.rawQuery("SELECT value FROM state WHERE key='updated'",null)) {if(c.moveToFirst())updatedAt=c.getString(0);}
+        try(Cursor c=db.rawQuery("SELECT value FROM state WHERE key='dataset_version'",null)){if(c.moveToFirst())datasetVersion=c.getString(0);}
         phase=total>0?"Ready":"Not downloaded";
     }
     @Override public void onCreate(SQLiteDatabase db){
@@ -276,18 +279,18 @@ final class CatalogStore extends SQLiteOpenHelper {
             .put("downloadedBytes",downloadedBytes).put("expectedBytes",expectedBytes)
             .put("idleSeconds",inactiveSeconds).put("stalled",busy&&inactiveSeconds>=180)
             .put("updatedAt",updatedAt==null?JSONObject.NULL:updatedAt)
+            .put("unchanged",unchanged).put("retryable",retryable).put("datasetVersion",datasetVersion)
             .put("error",error).put("source","Scryfall Default Cards (Android local database)")
             .put("hasPrintings",printings>0);
     }
-    boolean start(){
-        return CatalogSyncWorker.enqueue(application,this);
-    }
-    boolean runBackgroundSync(){
+    boolean start(){return start(true);}
+    boolean start(boolean force){return CatalogSyncWorker.enqueue(application,this,force);}
+    boolean runBackgroundSync(boolean force){
         if(!syncing.compareAndSet(false,true))return false;
         imported=0;downloadedBytes=0;expectedBytes=0;
         lastProgressAtMs=android.os.SystemClock.elapsedRealtime();
-        phase="Starting catalog sync";error="";
-        sync();
+        phase="Starting catalog sync";error="";unchanged=false;retryable=false;
+        sync(force);
         return "Ready".equals(phase);
     }
     private static HttpURLConnection connect(String value)throws Exception{
@@ -299,7 +302,7 @@ final class CatalogStore extends SQLiteOpenHelper {
         c.setRequestProperty("Accept","application/json, */*;q=0.8");
         return c;
     }
-    private void sync(){
+    private void sync(boolean force){
         SQLiteDatabase db=null;
         try{
             // Even if opening SQLite fails (for example, storage is exhausted),
@@ -311,12 +314,15 @@ final class CatalogStore extends SQLiteOpenHelper {
             try {if(c.getResponseCode()!=200)throw new IOException("Scryfall manifest HTTP "+c.getResponseCode());
                 try(InputStream in=c.getInputStream()){manifest=new JSONObject(readSmall(in,2_000_000));}
             } finally {c.disconnect();}
-            JSONArray datasets=manifest.getJSONArray("data");String url=null;
+            JSONArray datasets=manifest.getJSONArray("data");String url=null,remoteVersion="";
             for(int i=0;i<datasets.length();i++){
                 JSONObject item=datasets.getJSONObject(i);
-                if("default_cards".equals(item.optString("type"))){url=item.optString("jsonl_download_uri","");if(url.isEmpty())url=item.optString("download_uri","");break;}
+                if("default_cards".equals(item.optString("type"))){remoteVersion=item.optString("updated_at","");url=item.optString("jsonl_download_uri","");if(url.isEmpty())url=item.optString("download_uri","");break;}
             }
             if(url==null||url.isEmpty())throw new IOException("Scryfall bulk manifest is missing default_cards");
+            if(!force && total>0 && indexedPrintings>0 && !remoteVersion.isEmpty() && remoteVersion.equals(datasetVersion)){
+                unchanged=true;phase="Ready";return;
+            }
             URL download=new URL(url);
             if(!"https".equals(download.getProtocol())||!(download.getHost().equals("data.scryfall.io")||download.getHost().equals("data.scryfall.com")))throw new IOException("Unexpected Scryfall data host");
             phase="Downloading and indexing card printings";
@@ -365,15 +371,17 @@ final class CatalogStore extends SQLiteOpenHelper {
                 db.execSQL("DELETE FROM cards");db.execSQL("INSERT INTO cards SELECT * FROM cards_stage");
                 db.execSQL("DELETE FROM variants");db.execSQL("INSERT INTO variants SELECT * FROM variants_stage");
                 db.execSQL("INSERT OR REPLACE INTO state(key,value) VALUES('updated',?)",new Object[]{new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.US){{setTimeZone(TimeZone.getTimeZone("UTC"));}}.format(new Date())});
+                db.execSQL("INSERT OR REPLACE INTO state(key,value) VALUES('dataset_version',?)",new Object[]{remoteVersion});
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
+            datasetVersion=remoteVersion;
             invalidateSetProgress("all");
             total=count(db,"cards");
             indexedPrintings=count(db,"variants");
             lastProgressAtMs=android.os.SystemClock.elapsedRealtime();
             try(Cursor cur=db.rawQuery("SELECT value FROM state WHERE key='updated'",null)){if(cur.moveToFirst())updatedAt=cur.getString(0);}
             phase="Ready";
-        }catch(Exception ex){error=ex.getMessage()==null?ex.toString():ex.getMessage();phase="Sync failed; previous catalog preserved";Log.e("ArcaneVault","Catalog synchronization failed",ex);}
+        }catch(Exception ex){error=ex.getMessage()==null?ex.toString():ex.getMessage();retryable=ex instanceof java.net.SocketTimeoutException || ex instanceof java.net.UnknownHostException || ex instanceof java.net.ConnectException || ex instanceof java.net.SocketException || error.contains("HTTP 5") || error.contains("HTTP 429");phase="Sync failed; previous catalog preserved";Log.e("ArcaneVault","Catalog synchronization failed",ex);}
         finally {
             // Cleanup failures must never leave the user seeing busy=true forever.
             try{if(db!=null&&db.inTransaction())db.endTransaction();}
@@ -387,7 +395,7 @@ final class CatalogStore extends SQLiteOpenHelper {
             // A completed full catalog sync can resolve previously unknown
             // launcher sets immediately, without waiting for the next
             // periodic Android home-screen redraw.
-            if("Ready".equals(phase))
+            if("Ready".equals(phase)&&!unchanged)
                 VaultWidgets.refreshSets(application);
         }
     }

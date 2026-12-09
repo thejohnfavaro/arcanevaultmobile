@@ -3299,6 +3299,12 @@ final class NativeWorkspaceScreen {
         });
         }
         if(syncSection.equals("updates")) {
+        row("Scryfall catalog",SyncHistory.summary(activity),()->SyncHistory.show(activity));
+        button("Check for catalog updates",()->{
+            CatalogSyncWorker.requestNotifications(activity);
+            info(catalog.start(false)?"Catalog update check queued.":"Catalog sync is already running.");
+        });
+        button("Sync history",()->SyncHistory.show(activity));
         button("Scryfall background sync settings",()->CatalogSyncWorker.settings(activity));
         button("Full Scryfall catalog sync",()->new AlertDialog.Builder(activity)
             .setTitle("Sync official Scryfall catalog?")
@@ -3315,6 +3321,8 @@ final class NativeWorkspaceScreen {
             try {
                 JSONObject state=catalog.status();
                 info(state.optString("phase","Unknown")+"\n"+
+                    (state.optBoolean("unchanged")?"Already up to date\n":"")+
+                    state.optString("datasetVersion","")+"\n"+
                     state.optInt("imported",0)+" imported · "+
                     state.optInt("printings",0)+" printings"+
                     (state.optString("error","").isEmpty()?"":"\n"+state.optString("error","")));

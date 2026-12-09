@@ -27,10 +27,12 @@ public final class CatalogSyncWorker extends Worker {
             a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},170);
         }
     }
-    static boolean enqueue(Context c,CatalogStore store){
+    static boolean enqueue(Context c,CatalogStore store,boolean force){
         try{if(RUNNING.get()||store.status().optBoolean("busy"))return false;}catch(Exception ignored){}
         OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(CatalogSyncWorker.class)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(new Data.Builder().putBoolean("force",force).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.MINUTES)
             .build();
         WorkManager.getInstance(c).enqueueUniqueWork(MANUAL,ExistingWorkPolicy.KEEP,request);
         return true;
@@ -42,6 +44,7 @@ public final class CatalogSyncWorker extends Worker {
         long hours=p.getInt("hours",24);
         PeriodicWorkRequest request=new PeriodicWorkRequest.Builder(CatalogSyncWorker.class,hours,TimeUnit.HOURS)
             .setInitialDelay(hours,TimeUnit.HOURS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.MINUTES)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(p.getBoolean("wifi",true)?NetworkType.UNMETERED:NetworkType.CONNECTED).build())
             .build();
         wm.enqueueUniquePeriodicWork(AUTO,ExistingPeriodicWorkPolicy.UPDATE,request);
@@ -101,11 +104,16 @@ public final class CatalogSyncWorker extends Worker {
             timer.scheduleWithFixedDelay(()->{
                 try{if(!isStopped())setForegroundAsync(foreground(catalog.status()));}catch(Exception ignored){}
             },1,2,TimeUnit.SECONDS);
-            boolean ok=catalog.runBackgroundSync();
+            boolean ok=catalog.runBackgroundSync(getInputData().getBoolean("force",false));
             timer.shutdownNow();
             if(isStopped())return Result.failure();
             JSONObject state=catalog.status();
-            if(prefs(getApplicationContext()).getBoolean(ok?"completion":"failure",true)){
+            boolean unchanged=state.optBoolean("unchanged");
+            boolean retry=!ok&&state.optBoolean("retryable")&&getRunAttemptCount()<2;
+            SyncHistory.record(getApplicationContext(),unchanged?"Up to date":ok?"Updated":retry?"Retry scheduled":"Failed",
+                ok?(unchanged?"No new Scryfall dataset":state.optInt("printings")+" printings indexed"):state.optString("error","Unknown error"));
+            if(retry)return Result.retry();
+            if(!unchanged&&prefs(getApplicationContext()).getBoolean(ok?"completion":"failure",true)){
                 try{manager().notify(COMPLETE,notification(ok?"Scryfall sync complete":"Scryfall sync failed",
                     ok?state.optInt("printings")+" printings indexed.":state.optString("error","Open Arcane Vault to retry."))
                     .setAutoCancel(true).build());}catch(SecurityException ignored){}
@@ -113,6 +121,7 @@ public final class CatalogSyncWorker extends Worker {
             return ok?Result.success():Result.failure();
         }catch(Exception e){
             android.util.Log.e("ArcaneVault","Background Scryfall sync failed",e);
+            if(!isStopped())SyncHistory.record(getApplicationContext(),"Failed",e.getMessage()==null?"Background execution failed":e.getMessage());
             if(!isStopped()&&prefs(getApplicationContext()).getBoolean("failure",true))
                 try{manager().notify(COMPLETE,notification("Scryfall sync failed","Open Arcane Vault to retry.").setAutoCancel(true).build());}catch(Exception ignored){}
             return Result.failure();
