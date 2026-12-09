@@ -16,7 +16,7 @@ public final class CatalogSyncWorker extends Worker {
     private static final String MANUAL="scryfall-manual", AUTO="scryfall-auto";
     private static final String CHANNEL="scryfall_sync";
     private static final int PROGRESS=1701, COMPLETE=1702;
-    private static final AtomicBoolean RUNNING=new AtomicBoolean();
+    static final AtomicBoolean RUNNING=new AtomicBoolean();
     private volatile Thread importing;
     public CatalogSyncWorker(Context context, WorkerParameters params){super(context,params);}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("scryfall_background",Context.MODE_PRIVATE);}
@@ -61,7 +61,7 @@ public final class CatalogSyncWorker extends Worker {
             .setPositiveButton("Save",(d,w)->{
                 SharedPreferences.Editor edit=p.edit();
                 for(int i=0;i<4;i++)edit.putBoolean(keys[i],values[i]);
-                edit.apply();schedule(a);requestNotifications(a);
+                edit.apply();schedule(a);NativePriceWorker.schedule(a);requestNotifications(a);
             }).setNeutralButton("Frequency",(d,w)->{
                 int[] hours={12,24,48,168};
                 String[] names={"Every 12 hours","Daily","Every 2 days","Weekly"};

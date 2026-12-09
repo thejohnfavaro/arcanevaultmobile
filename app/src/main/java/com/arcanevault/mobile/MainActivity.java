@@ -79,9 +79,9 @@ public class MainActivity extends Activity {
     private ArtworkCache artwork;
     // All live Scryfall card collection requests share one conservative limiter,
     // including manually refreshed cards and full owned-card metadata syncs.
-    private final Object scryfallRequestGate = new Object();
-    private long scryfallLastRequestAt = 0L;
-    private long scryfallCooldownUntil = 0L;
+    static final Object scryfallRequestGate = new Object();
+    static long scryfallLastRequestAt = 0L;
+    static long scryfallCooldownUntil = 0L;
     private static final long SCRYFALL_MIN_GAP_MS = 700L;
 
 
@@ -188,6 +188,7 @@ public class MainActivity extends Activity {
         workers = Executors.newCachedThreadPool();
         catalog = CatalogStore.shared(getApplicationContext());
         CatalogSyncWorker.schedule(this);
+        NativePriceWorker.schedule(this);
         CatalogSyncWorker.requestNotifications(this);
         // Recover interrupted peer inventory commits before opening native UI.
         // Do not continue if restoring the backed-up SQLite mirrors fails.
@@ -262,7 +263,7 @@ public class MainActivity extends Activity {
                 const inventory=JSON.parse(raw);
                 if(!Array.isArray(inventory)||inventory.length>150000)
                   return 'invalid-inventory';
-                const saved=JSON.parse(localStorage.getItem('vault_physicalPriceQuotesV1')||
+                const saved=JSON.parse(window.ArcaneAndroid?.readPriceCache?.()||localStorage.getItem('vault_physicalPriceQuotesV1')||
                   '{"quotes":{},"updatedAt":""}');
                 const quotes=saved&&typeof saved.quotes==='object'&&saved.quotes?
                   saved.quotes:{};
@@ -318,7 +319,7 @@ public class MainActivity extends Activity {
                     android.util.Log.w("ArcaneVault",
                         "Could not initialize Collection Value widget: "+result);
                 if(result!=null&&result.contains("published"))
-                    maybeRefreshWidgetPrices();
+                    NativePriceWorker.schedule(MainActivity.this);
             });
     }
 
@@ -2164,6 +2165,8 @@ public class MainActivity extends Activity {
         private boolean validCollectionKey(String key) {
             return "cards".equals(key) || "physicalCollectionV1".equals(key);
         }
+        @JavascriptInterface public String readPriceCache(){return NativePriceWorker.readCache(MainActivity.this);}
+        @JavascriptInterface public boolean writePriceCache(String json){return NativePriceWorker.mergeCache(MainActivity.this,json);}
         @JavascriptInterface public synchronized String readCollection(String key) {
             return validCollectionKey(key)?durable.getString("vault_"+key,null):null;
         }

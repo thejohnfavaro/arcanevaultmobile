@@ -3305,6 +3305,9 @@ final class NativeWorkspaceScreen {
             info(catalog.start(false)?"Catalog update check queued.":"Catalog sync is already running.");
         });
         button("Sync history",()->SyncHistory.show(activity));
+        row("Collection valuation",NativePriceWorker.summary(activity),()->NativePriceWorker.settings(activity));
+        button("Refresh collection prices",()->{NativePriceWorker.enqueue(activity);info("Collection price refresh queued.");});
+        button("Background pricing settings",()->NativePriceWorker.settings(activity));
         button("Scryfall background sync settings",()->CatalogSyncWorker.settings(activity));
         button("Full Scryfall catalog sync",()->new AlertDialog.Builder(activity)
             .setTitle("Sync official Scryfall catalog?")

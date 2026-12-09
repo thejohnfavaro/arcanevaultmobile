@@ -790,6 +790,7 @@ const fields={};for(const [key,names] of Object.entries(aliases))fields[key]=nam
 
 const PHYSICAL_PRICE_KEY='physicalPriceQuotesV1';
 let physicalPrices=load(PHYSICAL_PRICE_KEY,{quotes:{},updatedAt:''}),physicalPricesBusy=false;
+try{if(window.ArcaneAndroid?.writePriceCache&&window.ArcaneAndroid?.readPriceCache){if(window.ArcaneAndroid.writePriceCache(JSON.stringify(physicalPrices)))localStorage.removeItem('vault_'+PHYSICAL_PRICE_KEY);physicalPrices=JSON.parse(window.ArcaneAndroid.readPriceCache()||'{"quotes":{},"updatedAt":""}')}}catch(e){console.warn('Native price migration',e)}
 const physicalPriceNum=v=>{const n=Number(v);return v!=null&&v!==''&&Number.isFinite(n)&&n>0&&n<10000000?n:null};
 const physicalMoney=v=>Number(v||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
 function physicalPrice(c){return physicalPriceNum((physicalPrices?.quotes?.[physicalKey(c)]||physicalPrices?.quotes?.[physicalLegacyKey(c)])?.usd)}
@@ -829,7 +830,7 @@ async function physicalRefreshPrices(){
    }
    checked+=part.length;
    physicalPrices={quotes,updatedAt:new Date().toISOString()};
-   save(PHYSICAL_PRICE_KEY,physicalPrices);physicalRender();
+   if(window.ArcaneAndroid?.writePriceCache){if(!window.ArcaneAndroid.writePriceCache(JSON.stringify(physicalPrices)))throw Error('Native quote cache write failed');physicalPrices=JSON.parse(window.ArcaneAndroid.readPriceCache())}else save(PHYSICAL_PRICE_KEY,physicalPrices);physicalRender();
    line.textContent='Priced '+priced+' printings; checked '+checked+' / '+valid.length+'.';
    await new Promise(resolve=>setTimeout(resolve,200));
   }
@@ -838,6 +839,7 @@ async function physicalRefreshPrices(){
  finally{physicalPricesBusy=false;button.disabled=false;physicalRender()}
 }
 function physicalRender(){
+ if(!physicalPricesBusy&&window.ArcaneAndroid?.readPriceCache){try{physicalPrices=JSON.parse(window.ArcaneAndroid.readPriceCache()||JSON.stringify(physicalPrices))}catch(e){}}
  const term=$('physicalSearch').value.trim().toLowerCase(),list=physicalCards.filter(c=>[c.name,c.set,c.location,c.number].join(' ').toLowerCase().includes(term)).sort(physicalSortRows);
  const size=40,pages=Math.max(1,Math.ceil(list.length/size));physicalPage=Math.max(0,Math.min(physicalPage,pages-1));
  const total=physicalCards.reduce((n,c)=>n+c.qty,0),priced=physicalCards.filter(c=>physicalPrice(c)!==null);
