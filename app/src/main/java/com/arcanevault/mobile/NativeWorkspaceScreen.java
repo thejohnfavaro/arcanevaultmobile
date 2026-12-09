@@ -3299,14 +3299,16 @@ final class NativeWorkspaceScreen {
         });
         }
         if(syncSection.equals("updates")) {
+        button("Scryfall background sync settings",()->CatalogSyncWorker.settings(activity));
         button("Full Scryfall catalog sync",()->new AlertDialog.Builder(activity)
             .setTitle("Sync official Scryfall catalog?")
             .setMessage("This downloads the official card catalog and printings. "+
                 "It may require network data and does not intentionally clear your collections.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Sync", (d,w)->{
+                CatalogSyncWorker.requestNotifications(activity);
                 boolean started=catalog.start();
-                info(started?"Scryfall catalog synchronization started. Return here to check status.":
+                info(started?"Scryfall sync queued. You can leave the app; Android will notify you when it finishes.":
                     "Catalog sync is already running.");
             }).show());
         button("Check Scryfall sync status",()->{

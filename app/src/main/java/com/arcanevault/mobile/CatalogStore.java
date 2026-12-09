@@ -19,6 +19,11 @@ import java.util.zip.GZIPInputStream;
 
 /** On-device searchable Scryfall printing catalog. No network service beyond Scryfall. */
 final class CatalogStore extends SQLiteOpenHelper {
+    private static CatalogStore shared;
+    static synchronized CatalogStore shared(Context context) {
+        if(shared==null) shared=new CatalogStore(context.getApplicationContext());
+        return shared;
+    }
     private final Context application;
     private final AtomicBoolean syncing=new AtomicBoolean(false);
     private volatile String phase="Not downloaded", error="", updatedAt=null;
@@ -31,6 +36,7 @@ final class CatalogStore extends SQLiteOpenHelper {
     CatalogStore(Context context) {
         super(context,"arcane_catalog.db",null,4);
         application=context.getApplicationContext();
+        setWriteAheadLoggingEnabled(true);
         SQLiteDatabase db=getWritableDatabase();
         total=count(db,"cards");
         indexedPrintings=count(db,"variants");
@@ -274,12 +280,15 @@ final class CatalogStore extends SQLiteOpenHelper {
             .put("hasPrintings",printings>0);
     }
     boolean start(){
+        return CatalogSyncWorker.enqueue(application,this);
+    }
+    boolean runBackgroundSync(){
         if(!syncing.compareAndSet(false,true))return false;
         imported=0;downloadedBytes=0;expectedBytes=0;
         lastProgressAtMs=android.os.SystemClock.elapsedRealtime();
         phase="Starting catalog sync";error="";
-        new Thread(this::sync,"ArcaneCatalogSync").start();
-        return true;
+        sync();
+        return "Ready".equals(phase);
     }
     private static HttpURLConnection connect(String value)throws Exception{
         URL url=new URL(value);
@@ -346,7 +355,9 @@ final class CatalogStore extends SQLiteOpenHelper {
                         String line;while((line=lines.readLine())!=null)if(!line.trim().isEmpty())insert(db,new JSONObject(line));
                     }}
                 }
-            }finally{if(db.inTransaction()){db.setTransactionSuccessful();db.endTransaction();}remote.disconnect();}
+                db.setTransactionSuccessful();
+            }finally{if(db.inTransaction())db.endTransaction();remote.disconnect();}
+            if(Thread.currentThread().isInterrupted())throw new IOException("Catalog sync interrupted");
             if(imported<1000)throw new IOException("Downloaded catalog unexpectedly contained too few cards: "+imported);
             phase="Finalizing local catalog";
             lastProgressAtMs=android.os.SystemClock.elapsedRealtime();
@@ -414,6 +425,7 @@ final class CatalogStore extends SQLiteOpenHelper {
     }
 
     private void insert(SQLiteDatabase db,JSONObject card){
+        if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Catalog sync interrupted");
         String name=str(card,"name"),id=str(card,"id");if(name.isEmpty()||name.length()>300||id.isEmpty())return;
         String game=games(card);boolean arena=Arrays.asList(game.split(",")).contains("arena");
         ContentValues v=new ContentValues();v.put("name",name);v.put("type",str(card,"type_line"));v.put("oracle",oracle(card));v.put("rarity",str(card,"rarity"));v.put("mv",card.optDouble("cmc",0));v.put("colors",colors(card));v.put("image",image(card));v.put("uri",str(card,"scryfall_uri"));v.put("legalities",card.optJSONObject("legalities")==null?"{}":card.optJSONObject("legalities").toString());v.put("layout",str(card,"layout"));v.put("setcode",str(card,"set"));v.put("arena",arena?1:0);v.put("mana",manaCost(card));

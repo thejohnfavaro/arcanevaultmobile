@@ -6,8 +6,8 @@ android {
   applicationId 'com.arcanevault.mobile'
   minSdk 26
   targetSdk 35
-  versionCode 169
-  versionName '2.1.113'
+  versionCode 170
+  versionName '2.1.114'
  }
  // Signing material is supplied by GitHub Actions secrets (or local environment).
  // Never commit the keystore, its password, or its alias/password to the repository.
@@ -35,6 +35,7 @@ android {
 }
 
 dependencies {
+ implementation 'androidx.work:work-runtime:2.10.1'
  implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
  // Render exact official Scryfall SVG paths for native mana search controls.
  implementation 'com.caverock:androidsvg:1.4'

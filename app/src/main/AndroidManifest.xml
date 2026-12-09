@@ -3,7 +3,11 @@
  <uses-permission android:name="android.permission.INTERNET" />
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
  <application android:label="Arcane Vault" android:icon="@mipmap/ic_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true" android:allowBackup="true">
+ <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" android:exported="false" />
  <provider android:name=".NativeBackupProvider" android:authorities="com.arcanevault.mobile.backups" android:exported="false" android:grantUriPermissions="true" />
  <provider android:name=".VerifiedUpdateProvider" android:authorities="com.arcanevault.mobile.updates" android:exported="false" android:grantUriPermissions="true" />
  <receiver android:name=".VaultCollectionValueWidget" android:label="@string/widget_collection_value_label" android:exported="true">

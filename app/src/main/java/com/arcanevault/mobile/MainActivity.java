@@ -186,7 +186,9 @@ public class MainActivity extends Activity {
             }
         });
         workers = Executors.newCachedThreadPool();
-        catalog = new CatalogStore(getApplicationContext());
+        catalog = CatalogStore.shared(getApplicationContext());
+        CatalogSyncWorker.schedule(this);
+        CatalogSyncWorker.requestNotifications(this);
         // Recover interrupted peer inventory commits before opening native UI.
         // Do not continue if restoring the backed-up SQLite mirrors fails.
         try {
@@ -2363,7 +2365,7 @@ public class MainActivity extends Activity {
         }
         if(server!=null)server.close();
         if(workers!=null)workers.shutdownNow();
-        if(catalog!=null)catalog.close();
+        // Application-owned catalog remains open for background synchronization.
         if(browser!=null){browser.removeJavascriptInterface("ArcaneAndroid");browser.destroy();}
         super.onDestroy();
     }
