@@ -300,7 +300,8 @@ assert.match(html,/if\(status\.stalled\)throw Error/,'Unified Sync must explain 
 
 assert.match(backend,/SQLiteDatabase db=null;\s*try\{\s*\/\/ Even if opening SQLite fails/);
 assert.match(backend,/syncing\.set\(false\);/,'Catalog worker must always clear its busy flag');
-assert.match(backend,/if\("Ready"\.equals\(phase\)\)\s*VaultWidgets\.refreshSets\(application\);/,'Successful catalog sync refreshes Set Progress widgets');
+assert.match(backend,/if\("Ready"\.equals\(phase\)&&!unchanged\)\s*VaultWidgets\.refreshSets\(application\);/,'Changed catalog sync refreshes Set Progress widgets; unchanged checks do not');
+assert.match(backend,/if\(!force && total>0 && indexedPrintings>0 && !remoteVersion\.isEmpty\(\) && remoteVersion\.equals\(datasetVersion\)\)\{\s*unchanged=true;phase="Ready";return;/,'Unchanged catalog skips import; forced sync bypasses check');
 assert.match(backend,/Catalog staging cleanup failed/);
 
 
