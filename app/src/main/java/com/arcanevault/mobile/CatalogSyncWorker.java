@@ -61,7 +61,7 @@ public final class CatalogSyncWorker extends Worker {
             .setPositiveButton("Save",(d,w)->{
                 SharedPreferences.Editor edit=p.edit();
                 for(int i=0;i<4;i++)edit.putBoolean(keys[i],values[i]);
-                edit.apply();schedule(a);NativePriceWorker.schedule(a);requestNotifications(a);
+                edit.apply();schedule(a);NativePriceWorker.schedule(a);MarketFeedWorker.schedule(a);requestNotifications(a);
             }).setNeutralButton("Frequency",(d,w)->{
                 int[] hours={12,24,48,168};
                 String[] names={"Every 12 hours","Daily","Every 2 days","Weekly"};

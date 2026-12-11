@@ -189,6 +189,7 @@ public class MainActivity extends Activity {
         catalog = CatalogStore.shared(getApplicationContext());
         CatalogSyncWorker.schedule(this);
         NativePriceWorker.schedule(this);
+        MarketFeedWorker.schedule(this);
         CatalogSyncWorker.requestNotifications(this);
         // Recover interrupted peer inventory commits before opening native UI.
         // Do not continue if restoring the backed-up SQLite mirrors fails.

@@ -18,11 +18,25 @@ public final class MarketFeedWorker extends Worker {
     private static final String BASE="https://mtgjson.com/api/v5/";
     private static final String[] MARKETS={"tcgplayer","cardkingdom","cardmarket"};
     private static final String[] FINISHES={"normal","foil","etched"};
+    private static final java.util.concurrent.atomic.AtomicBoolean RUNNING=new java.util.concurrent.atomic.AtomicBoolean();
     public MarketFeedWorker(Context c,WorkerParameters p){super(c,p);}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("mtgjson_market_v1",Context.MODE_PRIVATE);}
     static String summary(Context c){return prefs(c).getString("status","Not synced — independent market price preview");}
     static void enqueue(Context c){WorkManager.getInstance(c).enqueueUniqueWork("mtgjson-market",ExistingWorkPolicy.KEEP,
         new OneTimeWorkRequest.Builder(MarketFeedWorker.class).setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build());}
+    static void schedule(Context c){
+        WorkManager wm=WorkManager.getInstance(c);
+        if(!prefs(c).getBoolean("automatic",true)){wm.cancelUniqueWork("mtgjson-market-auto");return;}
+        boolean wifi=c.getSharedPreferences("scryfall_background",Context.MODE_PRIVATE).getBoolean("wifi",true);
+        wm.enqueueUniquePeriodicWork("mtgjson-market-auto",ExistingPeriodicWorkPolicy.UPDATE,
+            new PeriodicWorkRequest.Builder(MarketFeedWorker.class,24,TimeUnit.HOURS).setInitialDelay(2,TimeUnit.HOURS)
+            .setConstraints(new Constraints.Builder().setRequiredNetworkType(wifi?NetworkType.UNMETERED:NetworkType.CONNECTED).build()).build());
+    }
+    static void settings(Activity a){new AlertDialog.Builder(a).setTitle("Marketplace pricing").setMessage("Daily market price updates use the background network preference. Scryfall remains the collection valuation source.")
+        .setPositiveButton(prefs(a).getBoolean("automatic",true)?"Disable automatic":"Enable automatic",(d,w)->{prefs(a).edit().putBoolean("automatic",!prefs(a).getBoolean("automatic",true)).apply();schedule(a);})
+        .setNeutralButton("History",(d,w)->history(a)).setNegativeButton("Close",null).show();}
+    static void history(Activity a){try{JSONArray rows=new JSONArray(prefs(a).getString("history","[]"));String[] labels=new String[rows.length()];for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);labels[i]=row.optString("day")+" • "+row.optString("market")+" "+row.optString("currency")+" "+String.format(Locale.US,"%,.2f",row.optDouble("total"))+" • "+row.optInt("rows")+" priced rows";}new AlertDialog.Builder(a).setTitle("Marketplace valuation history").setItems(labels,null).setPositiveButton("Close",null).show();}catch(Exception ignored){}}
+    static String detail(Context c,String id){try{JSONObject row=new JSONObject(prefs(c).getString("quotes","{}")).optJSONObject(id.toLowerCase(Locale.ROOT));if(row==null)return "Market prices unavailable for this printing";StringBuilder b=new StringBuilder();for(int i=0;i<MARKETS.length;i++){JSONObject market=row.optJSONObject(MARKETS[i]);if(market==null)continue;for(String finish:FINISHES){JSONObject q=market.optJSONObject(finish);if(q==null)continue;if(b.length()>0)b.append("\n");b.append(MARKETS[i]).append(" · ").append(finish).append(": ").append(i==2?"EUR ":"USD ").append(String.format(Locale.US,"%.2f",q.optDouble("value"))).append(" · ").append(q.optString("date"));}}return b.length()==0?"No market quotes available":b.toString();}catch(Exception e){return "Market prices unavailable";}}
     static void show(Activity a){new AlertDialog.Builder(a).setTitle("MTGJSON market prices").setMessage(summary(a))
         .setPositiveButton("Sync now",(d,w)->enqueue(a)).setNegativeButton("Close",null).show();}
     private interface Entry {void accept(String id,JSONObject row)throws Exception;}
@@ -53,6 +67,8 @@ public final class MarketFeedWorker extends Worker {
     }
     @Override public Result doWork(){
         Context c=getApplicationContext();
+        if(!RUNNING.compareAndSet(false,true))return Result.retry();
+        long started=android.os.SystemClock.elapsedRealtime();
         try{
             JSONArray inventory=new JSONArray(c.getSharedPreferences("arcane_vault_collections_v1",Context.MODE_PRIVATE).getString("vault_physicalCollectionV1","[]"));
             Map<String,List<JSONObject>> owned=new HashMap<>();
@@ -75,8 +91,12 @@ public final class MarketFeedWorker extends Worker {
             if(quotes.length()==0)throw new IOException("No matched market quotes; previous snapshot retained");
             StringBuilder status=new StringBuilder("Market preview • ").append(Instant.now()).append("\n").append(mapping.size()).append(" / ").append(owned.size()).append(" unique printing IDs mapped");
             for(int i=0;i<MARKETS.length;i++)status.append("\n").append(MARKETS[i]).append(": ").append(i==2?"EUR ":"USD ").append(String.format(Locale.US,"%,.2f",totals[i])).append(" • ").append(counts[i]).append(" priced rows");
-            if(!prefs(c).edit().putString("mapping",cached.toString()).putString("quotes",quotes.toString()).putString("status",status.toString()).commit())throw new IOException("Unable to save market snapshot");
+            status.append("\nSync duration: ").append((android.os.SystemClock.elapsedRealtime()-started)/1000).append(" seconds");
+            JSONArray prior=new JSONArray(prefs(c).getString("history","[]")),history=new JSONArray();String day=java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString();
+            for(int i=0;i<MARKETS.length;i++)if(counts[i]>0)history.put(new JSONObject().put("day",day).put("market",MARKETS[i]).put("currency",i==2?"EUR":"USD").put("total",totals[i]).put("rows",counts[i]));
+            for(int i=0;i<prior.length()&&history.length()<270;i++){JSONObject item=prior.optJSONObject(i);if(item!=null&&!day.equals(item.optString("day")))history.put(item);}
+            if(!prefs(c).edit().putString("history",history.toString()).putString("mapping",cached.toString()).putString("quotes",quotes.toString()).putString("status",status.toString()).commit())throw new IOException("Unable to save market snapshot");
             return Result.success();
-        }catch(Exception e){android.util.Log.e("ArcaneVault","Market feed failed",e);return Result.failure();}
+        }catch(Exception e){android.util.Log.e("ArcaneVault","Market feed failed",e);return Result.failure();}finally{RUNNING.set(false);}
     }
 }

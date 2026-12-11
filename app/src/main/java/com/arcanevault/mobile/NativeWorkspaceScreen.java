@@ -3306,6 +3306,8 @@ final class NativeWorkspaceScreen {
         });
         button("Sync history",()->SyncHistory.show(activity));
         row("MTGJSON market prices",MarketFeedWorker.summary(activity),()->MarketFeedWorker.show(activity));
+        button("Marketplace pricing settings",()->MarketFeedWorker.settings(activity));
+        button("Marketplace price history",()->MarketFeedWorker.history(activity));
         button("Sync market prices",()->{MarketFeedWorker.enqueue(activity);info("Market price feed queued. Existing valuations are unchanged.");});
         row("Collection valuation",NativePriceWorker.summary(activity),()->NativePriceWorker.settings(activity));
         button("Refresh collection prices",()->{NativePriceWorker.enqueue(activity);info("Collection price refresh queued.");});

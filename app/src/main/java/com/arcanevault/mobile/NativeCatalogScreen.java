@@ -1189,6 +1189,7 @@ final class NativeCatalogScreen {
                     "\nPrinting released: "+printing.optString("released","")):""),13,true);
             selected.setTextColor(VaultNativeStyle.PRIMARY);
             inspectorContent.addView(selected);
+            if(source.equals("physical")) inspectorContent.addView(text(MarketFeedWorker.detail(activity,printing.optString("id","")),12,false));
         }
         if(metadata!=null){
             if(metadata.has("mv")){
@@ -1394,6 +1395,7 @@ final class NativeCatalogScreen {
             " · "+printing.optString("rarity","")+
             "\\nConfirmed physical copies: "+printing.optInt("confirmedPhysicalCopies",0)+
             "\\nPrinting ID: "+printing.optString("id",""),13,false));
+        inspectorContent.addView(text(MarketFeedWorker.detail(activity,printing.optString("id","")),12,false));
         Button edit=VaultNativeStyle.button(activity,"Edit physical copies",true);
         inspectorContent.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));
         edit.setOnClickListener(v->new NativePhysicalEditor(activity,inventory,catalog)
@@ -1512,6 +1514,7 @@ final class NativeCatalogScreen {
         LinearLayout layout=new LinearLayout(activity);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.addView(text(detail,14,false));
+        layout.addView(text(MarketFeedWorker.detail(activity,printing.optString("id","")),12,false));
         ImageView cardArt=new ImageView(activity);
         cardArt.setAdjustViewBounds(true);
         cardArt.setContentDescription("Official artwork for "+name+" "+printing.optString("set",""));
