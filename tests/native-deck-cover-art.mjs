@@ -60,7 +60,7 @@ assert.match(workspace,/ui\.removeCallbacks\(deckSearchPending\)/,
 const inspector=read('app/src/main/java/com/arcanevault/mobile/NativeCatalogScreen.java');
 assert.match(workspace,/row\("COMMANDER",commanderName,/,
   'Commander row should support direct card preview');
-assert.match(workspace,/row\(card\[0\],card\[1\],\(\)->openDeckCard\(card\[2\]\)\)/,
+assert.match(workspace,/row\(card\[0\],card\[1\]\+\(fit\.arena\?"":" · "\+deckValue\.unitLabel\(card\[2\]\)\),\(\)->openDeckCard\(card\[2\]\)\)/,
   'Mainboard rows should open their exact card identities');
 assert.match(workspace,/deckCardInspector\.inspectDeckCard\(name,this::returnFromDeckCard\)/,
   'Deck Details must open the shared complete card inspector');
