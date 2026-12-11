@@ -3331,9 +3331,11 @@ final class NativeWorkspaceScreen {
         VaultNativeStyle.margin(overview,all,6,activity);
         VaultNativeStyle.margin(content,overview,8,activity);
         syncPanel("catalog","Card catalog",()->{
-            JSONObject state=catalog.status();
-            if(state.optBoolean("busy"))return state.optString("phase","Syncing");
-            return compactSyncSummary(SyncHistory.summary(activity));
+            try {
+                JSONObject state=catalog.status();
+                if(state.optBoolean("busy"))return state.optString("phase","Syncing");
+                return compactSyncSummary(SyncHistory.summary(activity));
+            }catch(Exception e){return "Catalog status unavailable";}
         },()->{CatalogSyncWorker.requestNotifications(activity);catalog.start(false);},
             "Sync now","Settings",()->CatalogSyncWorker.settings(activity),"History",()->SyncHistory.show(activity));
         syncPanel("market","Market prices",()->MarketFeedWorker.dashboardSummary(activity),
@@ -3359,7 +3361,13 @@ final class NativeWorkspaceScreen {
             .setNegativeButton("Cancel",null).setPositiveButton("Sync",(d,w)->{CatalogSyncWorker.requestNotifications(activity);catalog.start();}).show());
         Button catalogStatus=VaultNativeStyle.button(activity,"Check Scryfall sync status",false);
         maintenance.addView(catalogStatus);
-        catalogStatus.setOnClickListener(v->{JSONObject state=catalog.status();info(state.toString());});
+        catalogStatus.setOnClickListener(v->{
+            try{JSONObject state=catalog.status();
+                info(state.optString("phase","Unknown")+"\n"+
+                    state.optInt("imported",0)+" imported · "+state.optInt("printings",0)+" printings"+
+                    (state.optString("error","").isEmpty()?"":"\n"+state.optString("error","")));
+            }catch(Exception e){info("Catalog status unavailable: "+e.getMessage());}
+        });
         }
         if(syncSection.equals("devices")) {
         row("Remembered peer checkpoints",
