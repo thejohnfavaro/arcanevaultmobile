@@ -1447,6 +1447,13 @@ final class CatalogStore extends SQLiteOpenHelper {
         return "";
     }
 
+    Map<String,String> marketPrintingNames(){
+        Map<String,String> result=new HashMap<>();
+        try(Cursor r=getReadableDatabase().rawQuery("SELECT print_id,name,games FROM variants WHERE digital=0",null)){
+            while(r.moveToNext())if(Arrays.asList(r.getString(2).split(",")).contains("paper"))
+                result.put(r.getString(0).toLowerCase(Locale.ROOT),NativeArenaCardName.key(r.getString(1)));
+        }return result;
+    }
     JSONObject variants(Map<String,String> p)throws Exception{
         String name=get(p,"name"),scope=get(p,"scope");if(name.isEmpty()||name.length()>300)throw new IllegalArgumentException("Invalid name");
         JSONArray rows=new JSONArray();

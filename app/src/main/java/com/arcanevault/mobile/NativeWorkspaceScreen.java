@@ -1805,6 +1805,8 @@ final class NativeWorkspaceScreen {
         final boolean[] visualGrid={prefs.getBoolean("native_draft_grid_v1",false)};
         final String[] visualSnapshot={""};
         final Map<String,String> visualTypeCache=new HashMap<>();
+        final DeckMarketValuation.PriceIndex[] draftPrices={null};
+        final boolean[] sortPrice={false};
         // UI-only state survives list/grid switches and unsaved quantity edits.
         final Set<String> collapsedDraftGroups=new HashSet<>();
         final Runnable redrawVisual=()->{
@@ -1837,6 +1839,15 @@ final class NativeWorkspaceScreen {
                 gridModeParams.leftMargin=dp(5);
                 viewModes.addView(gridMode,gridModeParams);
                 visualCards.addView(viewModes);
+                boolean paperDraft=!NativeDeckFit.arenaFormat(String.valueOf(formatPicker.getSelectedItem()));
+                if(paperDraft && draftPrices[0]==null){
+                    draftPrices[0]=DeckMarketValuation.load(activity);
+                }
+                if(paperDraft){
+                    Button priceSort=VaultNativeStyle.button(activity,sortPrice[0]?"Sort: Price high to low":"Sort: Default",false);
+                    visualCards.addView(priceSort,new LinearLayout.LayoutParams(-1,dp(42)));
+                    priceSort.setOnClickListener(v->{sortPrice[0]=!sortPrice[0];visualToggle.performClick();visualToggle.performClick();});
+                }
                 if(visualGrid[0]||visualArt[0]){
                     Button retryImages=VaultNativeStyle.button(activity,
                         "Retry missing artwork",false);
@@ -1994,6 +2005,7 @@ final class NativeWorkspaceScreen {
                 for(String section:NativeDeckTypeGroups.ORDER){
                     java.util.ArrayList<JSONObject> sectionCards=grouped.get(section);
                     if(sectionCards==null||sectionCards.isEmpty())continue;
+                    if(paperDraft&&sortPrice[0])sectionCards.sort((a,b)->Double.compare(draftPrices[0].unit(b.optString("name","")),draftPrices[0].unit(a.optString("name",""))));
                     int sectionCopies=0;
                     for(JSONObject item:sectionCards)sectionCopies+=item.optInt("qty",0);
                     final String group=section;
@@ -2111,7 +2123,7 @@ final class NativeWorkspaceScreen {
                             });
                     }
                     Button preview=VaultNativeStyle.button(activity,
-                        quantity+" × "+cardName,false);
+                        quantity+" × "+cardName+(paperDraft?" · "+draftPrices[0].label(cardName):""),false);
                     preview.setAllCaps(false);
                     preview.setContentDescription("Inspect "+cardName+
                         ", "+quantity+" copies in unsaved draft");
@@ -2622,6 +2634,7 @@ final class NativeWorkspaceScreen {
                 try{insights=catalog.deckInsights(deck.optString("commander",""),entries);}
                 catch(Exception ignored){ /* Catalog may be syncing; show existing deck unchanged. */ }
                 final JSONObject report=insights;
+                final DeckMarketValuation.Result deckValue=DeckMarketValuation.calculate(activity,deck);
                 int missingCount=fit.missingCopies(),totalCount=fit.required;
                 ui.post(()->{
                     if(closed||activity.isFinishing()||pageGeneration!=deckPageGeneration)return;
@@ -2638,6 +2651,10 @@ final class NativeWorkspaceScreen {
                     if(AiReviewMetadata.hasReview(deck))
                         row("SAVED AI REVIEW",AiReviewMetadata.label(deck),null);
                     row("BUILDABILITY",fit.summary(),null);
+                    if(!fit.arena){
+                        row("DECK VALUATION",deckValue.summary(),()->DeckMarketValuation.choose(activity,()->showDeck(deck)));
+                        button("Refresh market prices",()->{MarketFeedWorker.enqueue(activity);info("Market price refresh queued. Reopen this deck after synchronization.");});
+                    }
                     if(!fit.missing.isEmpty())
                         row("MISSING OWNED COPIES",String.join(", ",
                             fit.missing.subList(0,Math.min(12,fit.missing.size()))),null);
@@ -2667,7 +2684,7 @@ final class NativeWorkspaceScreen {
                         VaultNativeStyle.GOLD,true);
                     VaultNativeStyle.margin(content,mainboard,10,activity);
                     for(String[] card:cards)
-                        row(card[0],card[1],()->openDeckCard(card[2]));
+                        row(card[0],card[1]+(fit.arena?"":" · "+deckValue.unitLabel(card[2])),()->openDeckCard(card[2]));
                 });
             }catch(Exception e){
                 ui.post(()->{if(!closed&&pageGeneration==deckPageGeneration)info("Deck details unavailable: "+e.getMessage());});
