@@ -82,7 +82,7 @@ final class NativeWorkspaceScreen {
     private View setOverviewSearch;
     private volatile boolean closed;
     private int page=0;
-    private String syncSection="devices";
+    private String syncSection="updates";
     private final ArrayDeque<String> syncHistory=new ArrayDeque<>();
     private String screenState="";
     private JSONObject editingDeck;
@@ -3230,12 +3230,12 @@ final class NativeWorkspaceScreen {
     private void dataSync(){
         screenState="sync";
         content.removeAllViews();
-        status.setText("Windows ↔ Android · review before applying changes");
+        status.setText("Manage local data and updates");
         LinearLayout categories=VaultNativeStyle.row(activity);
         HorizontalScrollView categoriesScroll=VaultNativeStyle.horizontalScroll(activity);
         categoriesScroll.setHorizontalScrollBarEnabled(false);
-        String[] sections={"devices","snapshots","imports","updates"};
-        String[] labels={"Device Sync","Snapshots","Import & Export","Updates"};
+        String[] sections={"updates","devices","snapshots","imports"};
+        String[] labels={"Updates","Devices","Backups","Import / Export"};
         for(int i=0;i<sections.length;i++){
             final String target=sections[i];
             Button tab=VaultNativeStyle.button(activity,labels[i],target.equals(syncSection));
@@ -3256,7 +3256,7 @@ final class NativeWorkspaceScreen {
             syncSection.equals("devices")?"Compare and review changes before applying to either device.":
             syncSection.equals("snapshots")?"Create one-tap backups and restore only with confirmation.":
             syncSection.equals("imports")?"Move verified collection exports and legacy data.":
-            "Sync card metadata and install signed app updates.",
+            "Independent data services and app updates.",
             13,VaultNativeStyle.SUBTEXT,false);
         introText.setPadding(0,dp(10),0,dp(16));
         content.addView(introText);
@@ -3316,43 +3316,50 @@ final class NativeWorkspaceScreen {
         });
         }
         if(syncSection.equals("updates")) {
-        row("Scryfall catalog",SyncHistory.summary(activity),()->SyncHistory.show(activity));
-        button("Check for catalog updates",()->{
+        LinearLayout overview=VaultNativeStyle.column(activity);
+        overview.setPadding(dp(12),dp(8),dp(12),dp(8));
+        VaultNativeStyle.surface(activity,overview,false);
+        overview.addView(VaultNativeStyle.label(activity,"Data updates",18,VaultNativeStyle.TEXT,true));
+        overview.addView(VaultNativeStyle.label(activity,"Catalog, market prices and collection value",12,VaultNativeStyle.SUBTEXT,false));
+        Button all=VaultNativeStyle.button(activity,"Sync all",true);
+        all.setOnClickListener(v->{
             CatalogSyncWorker.requestNotifications(activity);
-            info(catalog.start(false)?"Catalog update check queued.":"Catalog sync is already running.");
+            catalog.start(false);MarketFeedWorker.enqueue(activity);NativePriceWorker.enqueue(activity);
+            status.setText("Update requests submitted");
+            android.widget.Toast.makeText(activity,"Updates requested",android.widget.Toast.LENGTH_SHORT).show();
         });
-        button("Sync history",()->SyncHistory.show(activity));
-        row("MTGJSON market prices",MarketFeedWorker.summary(activity),()->MarketFeedWorker.show(activity));
-        button("Marketplace pricing settings",()->MarketFeedWorker.settings(activity));
-        button("Marketplace price history",()->MarketFeedWorker.history(activity));
-        button("Sync market prices",()->MarketFeedWorker.request(activity));
-        button("Market sync status",()->MarketFeedWorker.show(activity));
-        row("Collection valuation",NativePriceWorker.summary(activity),()->NativePriceWorker.settings(activity));
-        button("Refresh collection prices",()->{NativePriceWorker.enqueue(activity);info("Collection price refresh queued.");});
-        button("Background pricing settings",()->NativePriceWorker.settings(activity));
-        button("Scryfall background sync settings",()->CatalogSyncWorker.settings(activity));
-        button("Full Scryfall catalog sync",()->new AlertDialog.Builder(activity)
-            .setTitle("Sync official Scryfall catalog?")
-            .setMessage("This downloads the official card catalog and printings. "+
-                "It may require network data and does not intentionally clear your collections.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Sync", (d,w)->{
-                CatalogSyncWorker.requestNotifications(activity);
-                boolean started=catalog.start();
-                info(started?"Scryfall sync queued. You can leave the app; Android will notify you when it finishes.":
-                    "Catalog sync is already running.");
-            }).show());
-        button("Check Scryfall sync status",()->{
-            try {
-                JSONObject state=catalog.status();
-                info(state.optString("phase","Unknown")+"\n"+
-                    (state.optBoolean("unchanged")?"Already up to date\n":"")+
-                    state.optString("datasetVersion","")+"\n"+
-                    state.optInt("imported",0)+" imported · "+
-                    state.optInt("printings",0)+" printings"+
-                    (state.optString("error","").isEmpty()?"":"\n"+state.optString("error","")));
-            }catch(Exception e){info("Sync status unavailable: "+e.getMessage());}
-        });
+        VaultNativeStyle.margin(overview,all,6,activity);
+        VaultNativeStyle.margin(content,overview,8,activity);
+        syncPanel("catalog","Card catalog",()->{
+            JSONObject state=catalog.status();
+            if(state.optBoolean("busy"))return state.optString("phase","Syncing");
+            return compactSyncSummary(SyncHistory.summary(activity));
+        },()->{CatalogSyncWorker.requestNotifications(activity);catalog.start(false);},
+            "Sync now","Settings",()->CatalogSyncWorker.settings(activity),"History",()->SyncHistory.show(activity));
+        syncPanel("market","Market prices",()->MarketFeedWorker.dashboardSummary(activity),
+            ()->{CatalogSyncWorker.requestNotifications(activity);MarketFeedWorker.enqueue(activity);},
+            "Sync now","Settings",()->MarketFeedWorker.settings(activity),"History",()->MarketFeedWorker.history(activity));
+        syncPanel("value","Collection valuation",()->compactSyncSummary(NativePriceWorker.summary(activity)),
+            ()->NativePriceWorker.enqueue(activity),"Refresh","Settings",()->NativePriceWorker.settings(activity),null,null);
+        syncPanel("application","Application updates",()->"Installed v"+androidVersion(),
+            ()->new NativeAppUpdater(activity).check(),"Check updates",null,null,null,null);
+        Button marketStatus=VaultNativeStyle.button(activity,"Market sync status",false);
+        marketStatus.setOnClickListener(v->MarketFeedWorker.show(activity));
+        VaultNativeStyle.margin(content,marketStatus,5,activity);
+        Button advanced=VaultNativeStyle.button(activity,"Advanced catalog maintenance",false);
+        VaultNativeStyle.margin(content,advanced,5,activity);
+        LinearLayout maintenance=VaultNativeStyle.column(activity);
+        maintenance.setVisibility(View.GONE);
+        content.addView(maintenance);
+        advanced.setOnClickListener(v->maintenance.setVisibility(maintenance.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        Button rebuild=VaultNativeStyle.button(activity,"Full Scryfall catalog sync",false);
+        maintenance.addView(rebuild);
+        rebuild.setOnClickListener(v->new AlertDialog.Builder(activity)
+            .setTitle("Rebuild Scryfall catalog?").setMessage("Downloads and rebuilds the card catalog. Collections are preserved.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Sync",(d,w)->{CatalogSyncWorker.requestNotifications(activity);catalog.start();}).show());
+        Button catalogStatus=VaultNativeStyle.button(activity,"Check Scryfall sync status",false);
+        maintenance.addView(catalogStatus);
+        catalogStatus.setOnClickListener(v->{JSONObject state=catalog.status();info(state.toString());});
         }
         if(syncSection.equals("devices")) {
         row("Remembered peer checkpoints",
@@ -3424,10 +3431,36 @@ final class NativeWorkspaceScreen {
         if(syncSection.equals("imports")) {
         button("Open advanced imports, QR and USB sync",legacy);
         }
-        if(syncSection.equals("updates")) {
-        row("Updater and security","Signed updates are opt-in. Do not dismiss Play Protect warnings without reviewing their details.",null);
-        button("Check for app updates",()->new NativeAppUpdater(activity).check());
-        }
+    }
+    private String androidVersion(){try{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(Exception ignored){return "";}}
+    private String compactSyncSummary(String value){if(value==null||value.isEmpty())return "No sync recorded";int i=value.indexOf('\n');return i<0?value:value.substring(0,i);}
+    private void syncPanel(String id,String title,java.util.function.Supplier<String> summary,Runnable primary,String primaryLabel,String settingsLabel,Runnable settings,String historyLabel,Runnable history){
+        LinearLayout panel=VaultNativeStyle.column(activity);
+        panel.setPadding(dp(12),dp(8),dp(12),dp(8));
+        VaultNativeStyle.surface(activity,panel,false);
+        boolean expanded=prefs.getBoolean("sync_panel_"+id,false);
+        Button header=VaultNativeStyle.button(activity,title+(expanded?"  ▴":"  ▾"),false);
+        header.setAllCaps(false);panel.addView(header,new LinearLayout.LayoutParams(-1,dp(43)));
+        TextView detail=VaultNativeStyle.label(activity,"",12,VaultNativeStyle.SUBTEXT,false);
+        detail.setPadding(dp(4),0,dp(4),dp(5));panel.addView(detail);
+        LinearLayout actions=VaultNativeStyle.row(activity);panel.addView(actions);
+        actions.setVisibility(expanded?View.VISIBLE:View.GONE);
+        Button run=VaultNativeStyle.button(activity,primaryLabel,true);run.setAllCaps(false);
+        actions.addView(run,new LinearLayout.LayoutParams(0,dp(44),1));run.setOnClickListener(v->primary.run());
+        if(settings!=null){Button b=VaultNativeStyle.button(activity,settingsLabel,false);b.setAllCaps(false);actions.addView(b,new LinearLayout.LayoutParams(0,dp(44),1));b.setOnClickListener(v->settings.run());}
+        if(history!=null){Button b=VaultNativeStyle.button(activity,historyLabel,false);b.setAllCaps(false);actions.addView(b,new LinearLayout.LayoutParams(0,dp(44),1));b.setOnClickListener(v->history.run());}
+        header.setOnClickListener(v->{boolean open=actions.getVisibility()!=View.VISIBLE;actions.setVisibility(open?View.VISIBLE:View.GONE);header.setText(title+(open?"  ▴":"  ▾"));prefs.edit().putBoolean("sync_panel_"+id,open).apply();});
+        VaultNativeStyle.margin(content,panel,8,activity);
+        Runnable update=new Runnable(){public void run(){
+            if(closed||!"sync".equals(screenState)||!"updates".equals(syncSection)||!panel.isAttachedToWindow())return;
+            try{detail.setText(summary.get());}catch(Exception ignored){detail.setText("Status unavailable");}
+            ui.postDelayed(this,1500);
+        }};
+        try{detail.setText(summary.get());}catch(Exception ignored){detail.setText("Status unavailable");}
+        panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){ui.removeCallbacks(update);ui.post(update);}
+            public void onViewDetachedFromWindow(View v){ui.removeCallbacks(update);}
+        });
     }
     private void shareInventory(String kind){
         executor.execute(()->{

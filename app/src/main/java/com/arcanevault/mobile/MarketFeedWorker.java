@@ -22,6 +22,7 @@ public final class MarketFeedWorker extends Worker {
     public MarketFeedWorker(Context c,WorkerParameters p){super(c,p);}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("mtgjson_market_v1",Context.MODE_PRIVATE);}
     static String summary(Context c){return prefs(c).getString("status","Not synced — independent market price preview");}
+    static String dashboardSummary(Context c){if(RUNNING.get())return prefs(c).getString("phase","Syncing market prices");String outcome=prefs(c).getString("lastOutcome","");return outcome.isEmpty()?summary(c).split("\\n",2)[0]:outcome;}
     static void enqueue(Context c){WorkManager.getInstance(c).enqueueUniqueWork("mtgjson-market",ExistingWorkPolicy.KEEP,
         new OneTimeWorkRequest.Builder(MarketFeedWorker.class).setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build());}
     static void request(Activity a){CatalogSyncWorker.requestNotifications(a);enqueue(a);show(a);}
