@@ -24,6 +24,37 @@ public final class MarketFeedWorker extends Worker {
     static String summary(Context c){return prefs(c).getString("status","Not synced — independent market price preview");}
     static void enqueue(Context c){WorkManager.getInstance(c).enqueueUniqueWork("mtgjson-market",ExistingWorkPolicy.KEEP,
         new OneTimeWorkRequest.Builder(MarketFeedWorker.class).setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build());}
+    static void request(Activity a){CatalogSyncWorker.requestNotifications(a);enqueue(a);show(a);}
+    private NotificationManager manager(){
+        NotificationManager nm=getApplicationContext().getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("market_sync","Marketplace synchronization",NotificationManager.IMPORTANCE_LOW));return nm;
+    }
+    private Notification.Builder notification(String title,String detail){
+        Context c=getApplicationContext();
+        PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(c,"market_sync").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).setContentIntent(open).setOnlyAlertOnce(true);
+    }
+    private ForegroundInfo foreground(String detail){
+        Notification n=notification("Syncing marketplace prices",detail).setOngoing(true).setProgress(0,0,true).build();
+        return android.os.Build.VERSION.SDK_INT>=29?new ForegroundInfo(1711,n,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC):new ForegroundInfo(1711,n);
+    }
+    private void phase(String detail){
+        prefs(getApplicationContext()).edit().putString("phase",detail).apply();
+        setProgressAsync(new Data.Builder().putString("phase",detail).build());
+        try{manager().notify(1711,foreground(detail).getNotification());}catch(Exception ignored){}
+    }
+    private void finish(boolean ok,String detail){
+        prefs(getApplicationContext()).edit().putString("lastOutcome",(ok?"Completed: ":"Failed: ")+detail).putString("lastAttempt",Instant.now().toString()).apply();
+        try{manager().notify(1712,notification(ok?"Marketplace sync complete":"Marketplace sync failed",detail).setAutoCancel(true).build());}catch(Exception ignored){}
+    }
+    private static String describe(List<WorkInfo> jobs,boolean periodic){
+        if(jobs==null)return "";
+        for(WorkInfo job:jobs)if(job.getState()==WorkInfo.State.RUNNING)return "Running: "+job.getProgress().getString("phase");
+        for(WorkInfo job:jobs)if(job.getState()==WorkInfo.State.ENQUEUED&&!periodic)return "Queued — waiting for Android/network";
+        for(WorkInfo job:jobs)if(job.getState()==WorkInfo.State.BLOCKED&&!periodic)return "Waiting for prerequisite work";
+        return "";
+    }
+
     static void schedule(Context c){
         WorkManager wm=WorkManager.getInstance(c);
         if(!prefs(c).getBoolean("automatic",true)){wm.cancelUniqueWork("mtgjson-market-auto");return;}
@@ -37,8 +68,34 @@ public final class MarketFeedWorker extends Worker {
         .setNeutralButton("History",(d,w)->history(a)).setNegativeButton("Close",null).show();}
     static void history(Activity a){try{JSONArray rows=new JSONArray(prefs(a).getString("history","[]"));String[] labels=new String[rows.length()];for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);labels[i]=row.optString("day")+" • "+row.optString("market")+" "+row.optString("currency")+" "+String.format(Locale.US,"%,.2f",row.optDouble("total"))+" • "+row.optInt("rows")+" priced rows";}new AlertDialog.Builder(a).setTitle("Marketplace valuation history").setItems(labels,null).setPositiveButton("Close",null).show();}catch(Exception ignored){}}
     static String detail(Context c,String id){try{JSONObject row=new JSONObject(prefs(c).getString("quotes","{}")).optJSONObject(id.toLowerCase(Locale.ROOT));if(row==null)return "Market prices unavailable for this printing";StringBuilder b=new StringBuilder();for(int i=0;i<MARKETS.length;i++){JSONObject market=row.optJSONObject(MARKETS[i]);if(market==null)continue;for(String finish:FINISHES){JSONObject q=market.optJSONObject(finish);if(q==null)continue;if(b.length()>0)b.append("\n");b.append(MARKETS[i]).append(" · ").append(finish).append(": ").append(i==2?"EUR ":"USD ").append(String.format(Locale.US,"%.2f",q.optDouble("value"))).append(" · ").append(q.optString("date"));}}return b.length()==0?"No market quotes available":b.toString();}catch(Exception e){return "Market prices unavailable";}}
-    static void show(Activity a){new AlertDialog.Builder(a).setTitle("MTGJSON market prices").setMessage(summary(a))
-        .setPositiveButton("Sync now",(d,w)->enqueue(a)).setNegativeButton("Close",null).show();}
+    static void show(Activity a){
+        android.widget.TextView label=new android.widget.TextView(a);label.setPadding(24,16,24,16);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(a);scroll.addView(label);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Marketplace sync status").setView(scroll)
+            .setPositiveButton("Close",null).setNeutralButton("Sync now",null).create();
+        android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
+        Runnable tick=new Runnable(){public void run(){
+            if(!dialog.isShowing()||a.isFinishing())return;
+            reader.execute(()->{
+                String state="";
+                try{
+                    WorkManager wm=WorkManager.getInstance(a);
+                    List<WorkInfo> manual=wm.getWorkInfosForUniqueWork("mtgjson-market").get(3,TimeUnit.SECONDS);
+                    List<WorkInfo> auto=wm.getWorkInfosForUniqueWork("mtgjson-market-auto").get(3,TimeUnit.SECONDS);
+                    String active=describe(auto,true);state=active.isEmpty()?describe(manual,false):active;
+                    if(state.isEmpty())state="Idle";
+                    if(state.startsWith("Running"))state="Running — "+prefs(a).getString("phase","Starting");
+                    if(state.equals("Idle"))for(WorkInfo job:manual)if(job.getState()==WorkInfo.State.FAILED){state="Last manual request failed";break;}
+                }catch(Exception e){state="Unable to query Android job status";}
+                final String message=state+"\n\n"+prefs(a).getString("lastOutcome","No completed attempt recorded")+"\n"+prefs(a).getString("lastAttempt","")+"\n\nLast successful snapshot:\n"+summary(a);
+                handler.post(()->{if(dialog.isShowing()){label.setText(message);handler.postDelayed(this,1500);}});
+            });
+        }};
+        dialog.setOnDismissListener(d->{handler.removeCallbacks(tick);reader.shutdownNow();});
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{CatalogSyncWorker.requestNotifications(a);enqueue(a);});
+        tick.run();
+    }
     private interface Entry {void accept(String id,JSONObject row)throws Exception;}
     private void stream(String file,Entry callback)throws Exception{
         HttpURLConnection conn=(HttpURLConnection)new URL(BASE+file+".json.gz").openConnection();
@@ -50,7 +107,8 @@ public final class MarketFeedWorker extends Worker {
                 while(r.hasNext()){
                     if(!r.nextName().equals("data")){r.skipValue();continue;}
                     found=true;r.beginObject();
-                    while(r.hasNext()){if(isStopped())throw new InterruptedIOException();String id=r.nextName();callback.accept(id,object(r));}
+                    int processed=0;
+                    while(r.hasNext()){if(isStopped())throw new InterruptedIOException();String id=r.nextName();callback.accept(id,object(r));if(++processed%5000==0)phase(file+" — "+processed+" records scanned");}
                     r.endObject();
                 }
                 r.endObject();if(!found)throw new IOException("Missing MTGJSON data");
@@ -70,17 +128,20 @@ public final class MarketFeedWorker extends Worker {
         if(!RUNNING.compareAndSet(false,true))return Result.retry();
         long started=android.os.SystemClock.elapsedRealtime();
         try{
+            manager();setForegroundAsync(foreground("Preparing local inventory")).get();phase("Preparing local inventory");
             JSONArray inventory=new JSONArray(c.getSharedPreferences("arcane_vault_collections_v1",Context.MODE_PRIVATE).getString("vault_physicalCollectionV1","[]"));
             Map<String,List<JSONObject>> owned=new HashMap<>();
             for(int i=0;i<inventory.length();i++){JSONObject row=inventory.optJSONObject(i);if(row==null||row.optInt("qty")<=0)continue;String id=row.optString("scryfallId").trim().toLowerCase(Locale.ROOT);if(id.matches("[0-9a-f-]{36}"))owned.computeIfAbsent(id,k->new ArrayList<>()).add(row);}
             Map<String,String> catalogNames=CatalogStore.shared(c).marketPrintingNames();
             Set<String> wanted=new HashSet<>(owned.keySet());wanted.addAll(catalogNames.keySet());
-            if(wanted.isEmpty()){prefs(c).edit().putString("status","Sync the local catalog first").apply();return Result.success();}
+            if(wanted.isEmpty())throw new IOException("Sync the local card catalog first");
             JSONObject cached=new JSONObject(prefs(c).getString("mapping","{}"));Set<String> missing=new HashSet<>(wanted);Map<String,String> mapping=new HashMap<>();
             for(String id:wanted){String uuid=cached.optString(id);if(!uuid.isEmpty()){mapping.put(uuid,id);missing.remove(id);}}
+            if(!missing.isEmpty())phase("Downloading and matching printing identifiers");
             if(!missing.isEmpty())stream("AllIdentifiers",(uuid,row)->{JSONObject ids=row.optJSONObject("identifiers");if(ids==null)return;String id=ids.optString("scryfallId").toLowerCase(Locale.ROOT);if(missing.contains(id)){String prior=cached.optString(id);if(prior.isEmpty())cached.put(id,uuid);else if(!prior.equals(uuid))cached.put(id,"AMBIGUOUS");}});
             mapping.clear();for(String id:wanted){String uuid=cached.optString(id);if(uuid.matches("[0-9a-f-]{36}"))mapping.put(uuid,id);}
             JSONObject quotes=new JSONObject();JSONObject deckPrices=new JSONObject();double[] totals=new double[3];int[] counts=new int[3];
+            phase("Downloading marketplace price feed");
             stream("AllPricesToday",(uuid,row)->{
                 String id=mapping.get(uuid);if(id==null)return;JSONObject paper=row.optJSONObject("paper");if(paper==null)return;
                 JSONObject printing=new JSONObject();
@@ -112,9 +173,12 @@ public final class MarketFeedWorker extends Worker {
             JSONArray prior=new JSONArray(prefs(c).getString("history","[]")),history=new JSONArray();String day=java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString();
             for(int i=0;i<MARKETS.length;i++)if(counts[i]>0)history.put(new JSONObject().put("day",day).put("market",MARKETS[i]).put("currency",i==2?"EUR":"USD").put("total",totals[i]).put("rows",counts[i]));
             for(int i=0;i<prior.length()&&history.length()<270;i++){JSONObject item=prior.optJSONObject(i);if(item!=null&&!day.equals(item.optString("day")))history.put(item);}
+            phase("Saving deck prices and collection history");
+            if(isStopped())throw new InterruptedIOException("Sync interrupted");
             if(deckPrices.length()>0)DeckMarketValuation.save(c,deckPrices);
             if(!prefs(c).edit().putString("history",history.toString()).putString("mapping",cached.toString()).putString("quotes",quotes.toString()).putString("status",status.toString()).commit())throw new IOException("Unable to save market snapshot");
+            finish(true,deckPrices.length()+" card names priced; "+quotes.length()+" owned printings priced.");
             return Result.success();
-        }catch(Exception e){android.util.Log.e("ArcaneVault","Market feed failed",e);return Result.failure();}finally{RUNNING.set(false);}
+        }catch(Exception e){android.util.Log.e("ArcaneVault","Market feed failed",e);if(!isStopped())finish(false,e.getMessage()==null?e.getClass().getSimpleName():e.getMessage());return Result.failure();}finally{RUNNING.set(false);}
     }
 }

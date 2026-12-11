@@ -2653,7 +2653,7 @@ final class NativeWorkspaceScreen {
                     row("BUILDABILITY",fit.summary(),null);
                     if(!fit.arena){
                         row("DECK VALUATION",deckValue.summary(),()->DeckMarketValuation.choose(activity,()->showDeck(deck)));
-                        button("Refresh market prices",()->{MarketFeedWorker.enqueue(activity);info("Market price refresh queued. Reopen this deck after synchronization.");});
+                        button("Refresh market prices",()->MarketFeedWorker.request(activity));
                     }
                     if(!fit.missing.isEmpty())
                         row("MISSING OWNED COPIES",String.join(", ",
@@ -3325,7 +3325,8 @@ final class NativeWorkspaceScreen {
         row("MTGJSON market prices",MarketFeedWorker.summary(activity),()->MarketFeedWorker.show(activity));
         button("Marketplace pricing settings",()->MarketFeedWorker.settings(activity));
         button("Marketplace price history",()->MarketFeedWorker.history(activity));
-        button("Sync market prices",()->{MarketFeedWorker.enqueue(activity);info("Market price feed queued. Existing valuations are unchanged.");});
+        button("Sync market prices",()->MarketFeedWorker.request(activity));
+        button("Market sync status",()->MarketFeedWorker.show(activity));
         row("Collection valuation",NativePriceWorker.summary(activity),()->NativePriceWorker.settings(activity));
         button("Refresh collection prices",()->{NativePriceWorker.enqueue(activity);info("Collection price refresh queued.");});
         button("Background pricing settings",()->NativePriceWorker.settings(activity));
